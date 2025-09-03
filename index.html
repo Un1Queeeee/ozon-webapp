@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Подписка — ЛовиСкидку</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root { --bg:#111; --card:#1b1b1b; --text:#eee; --muted:#aaa; --accent:#2ea6ff; }
+    body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,"Helvetica Neue",Arial; background:var(--bg); color:var(--text); }
+    .wrap { max-width:720px; margin:0 auto; padding:16px 16px 96px; }
+    h1 { font-size:22px; margin:6px 0 14px; }
+    .card { background:var(--card); border-radius:14px; padding:14px; margin:10px 0; }
+    .row { display:flex; gap:12px; align-items:center; margin:8px 0; flex-wrap:wrap; }
+    label { font-size:14px; color:var(--muted); min-width:140px; }
+    input, select { flex:1; min-width:160px; padding:10px; border-radius:10px; border:1px solid #333; background:#0f0f0f; color:var(--text); }
+    input[type="number"] { -moz-appearance: textfield; }
+    input::placeholder { color:#666; }
+    .seg { display:inline-flex; background:#0f0f0f; border:1px solid #333; border-radius:10px; overflow:hidden; }
+    .seg input { display:none; }
+    .seg label { padding:8px 12px; cursor:pointer; color:#bbb; }
+    .seg input:checked + label { background:var(--accent); color:#04233a; }
+    .hint { color:var(--muted); font-size:13px; margin-top:4px; }
+    .grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .grid .row { margin:0; }
+    .note { font-size:13px; color:#bbb; }
+    .footer { position:fixed; left:0; right:0; bottom:0; padding:12px; background:linear-gradient(to top, rgba(0,0,0,0.8), rgba(0,0,0,0)); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Новая подписка</h1>
+
+    <div class="card">
+      <div class="row">
+        <label>Тип подписки</label>
+        <div class="seg" role="radiogroup">
+          <input type="radio" id="k1" name="kind" value="category" checked>
+          <label for="k1">Категория</label>
+          <input type="radio" id="k2" name="kind" value="item">
+          <label for="k2">Товар</label>
+        </div>
+      </div>
+
+      <div class="row">
+        <label id="payloadLabel">Ключ категории</label>
+        <input id="payload" type="text" placeholder="Напр. SMARTPHONES или URL/ID для товара" />
+      </div>
+      <div class="hint" id="payloadHint">Для категории укажи ваш ключ (например, SMARTPHONES). Для товара — ссылку Ozon или PRODUCT_ID.</div>
+    </div>
+
+    <div class="card">
+      <div class="row"><label>min_drop, %</label><input id="min_drop" type="number" step="0.1" placeholder="15" /></div>
+      <div class="row"><label>min_rating</label><input id="min_rating" type="number" step="0.1" min="0" max="5" placeholder="4.3" /></div>
+      <div class="row"><label>min_reviews</label><input id="min_reviews" type="number" step="1" placeholder="100" /></div>
+      <div class="grid">
+        <div class="row"><label>price_min, ₽</label><input id="price_min" type="number" step="1" placeholder="(необязательно)" /></div>
+        <div class="row"><label>price_max, ₽</label><input id="price_max" type="number" step="1" placeholder="(необязательно)" /></div>
+      </div>
+      <div class="hint">Пустые поля — правило не применяется. Можно задать только часть.</div>
+    </div>
+
+    <div class="note">Кнопка «Сохранить» внизу экрана (системная кнопка Telegram).</div>
+  </div>
+
+  <div class="footer"></div>
+
+  <script>
+    // Поддержка темы Telegram
+    const tg = window.Telegram?.WebApp;
+    tg?.ready();
+    tg?.expand();
+
+    const kindInputs = document.querySelectorAll('input[name="kind"]');
+    const payload = document.getElementById('payload');
+    const payloadLabel = document.getElementById('payloadLabel');
+    const payloadHint = document.getElementById('payloadHint');
+
+    function updateKindUI() {
+      const kind = document.querySelector('input[name="kind"]:checked').value;
+      if (kind === 'category') {
+        payloadLabel.textContent = 'Ключ категории';
+        payload.placeholder = 'Напр. SMARTPHONES';
+        payloadHint.textContent = 'Укажите ваш ключ категории (например, SMARTPHONES).';
+      } else {
+        payloadLabel.textContent = 'Товар (URL или PRODUCT_ID)';
+        payload.placeholder = 'https://www.ozon.ru/product/... или 1234567890';
+        payloadHint.textContent = 'Вставьте ссылку на товар Ozon или PRODUCT_ID.';
+      }
+      tg?.MainButton.setText('Сохранить подписку');
+    }
+    kindInputs.forEach(i => i.addEventListener('change', updateKindUI));
+    updateKindUI();
+
+    // Кнопка «Сохранить» (системная кнопка Telegram внизу)
+    tg?.MainButton.show();
+    tg?.MainButton.setText('Сохранить подписку');
+    tg?.MainButton.onClick(() => submit());
+
+    function val(id) {
+      const el = document.getElementById(id);
+      return el ? el.value.trim() : '';
+    }
+    function numOrNull(id) {
+      const s = val(id);
+      if (!s) return null;
+      const n = Number(s.replace(',', '.'));
+      return isFinite(n) ? n : null;
+    }
+    function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+    function submit() {
+      const kind = document.querySelector('input[name="kind"]:checked').value;
+      const _payload = val('payload');
+
+      if (!_payload) {
+        tg?.showPopup?.({ title: 'Заполните поле', message: 'Укажите ключ категории или товар.' });
+        return;
+      }
+
+      let rules = {};
+      const rd = numOrNull('min_drop');     if (rd !== null) rules.min_drop = clamp(+rd, 0, 90);
+      const rr = numOrNull('min_rating');   if (rr !== null) rules.min_rating = clamp(+rr, 0, 5);
+      const rv = numOrNull('min_reviews');  if (rv !== null) rules.min_reviews = Math.max(0, Math.round(+rv));
+      const pmin = numOrNull('price_min');  if (pmin !== null) rules.price_min = Math.max(0, Math.round(+pmin));
+      const pmax = numOrNull('price_max');  if (pmax !== null) rules.price_max = Math.max(0, Math.round(+pmax));
+      if (rules.price_min != null && rules.price_max != null && rules.price_min > rules.price_max) {
+        const tmp = rules.price_min; rules.price_min = rules.price_max; rules.price_max = tmp;
+      }
+
+      const payload = _payload;
+      const out = { kind, payload, rules };
+
+      try {
+        tg?.sendData(JSON.stringify(out));
+        tg?.close();
+      } catch (e) {
+        alert('Откройте эту страницу из Telegram-бота (кнопкой «Мини-форма»).');
+      }
+    }
+  </script>
+</body>
+</html>
